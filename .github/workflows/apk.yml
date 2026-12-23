@@ -1,0 +1,42 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Create Android project
+        run: |
+          mkdir -p app/www
+          cp dumora-biryani.html app/www/index.html
+          cd app
+          npm init -y
+          npm i @capacitor/core@7 @capacitor/android@7
+          npm i -D @capacitor/cli@7
+          npx cap init DUMORA co.dumora.app --web-dir www
+          npx cap add android
+      - name: Set app icon from the logo in the HTML
+        run: |
+          command -v convert || (sudo apt-get update && sudo apt-get install -y imagemagick)
+          grep -o 'data:image/jpeg;base64,[A-Za-z0-9+/=]*' dumora-biryani.html | head -1 | cut -d, -f2 | base64 -d > logo.jpg
+          res=app/android/app/src/main/res
+          for s in mdpi:48:108 hdpi:72:162 xhdpi:96:216 xxhdpi:144:324 xxxhdpi:192:432; do
+            IFS=: read d a f <<< "$s"
+            convert logo.jpg -resize ${a}x${a} $res/mipmap-$d/ic_launcher.png
+            cp $res/mipmap-$d/ic_launcher.png $res/mipmap-$d/ic_launcher_round.png
+            convert logo.jpg -resize $((f*64/100))x$((f*64/100)) -background black -gravity center -extent ${f}x${f} $res/mipmap-$d/ic_launcher_foreground.png
+          done
+          sed -i 's/#[Ff]\{6\}/#000000/' $res/values/ic_launcher_background.xml
+      - name: Build
+        run: cd app/android && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dumora-apk
+          path: app/android/app/build/outputs/apk/debug/app-debug.apk
